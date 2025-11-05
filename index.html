@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>HIGHCOUNT — by highman_edits</title>
+<style>
+  :root {
+    --accent:#3ddc84;
+    --text:#f2f2f2;
+    --muted:#b7b7b7;
+    --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body {
+    font-family:"Inter",system-ui,Segoe UI,Roboto,Arial,sans-serif;
+    background:linear-gradient(135deg,#0b0f0c 0%,#0e1b10 50%,#1a1a1a 100%);
+    color:var(--text);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    padding:20px;
+    text-align:center;
+  }
+  h1{color:var(--accent);margin-bottom:10px;font-size:36px;letter-spacing:1px}
+  form{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  input{
+    padding:12px 14px;border-radius:10px;
+    border:1px solid rgba(255,255,255,0.1);
+    background:#121a15;color:var(--text);font-size:16px
+  }
+  input[type="color"]{
+    width:60px;height:44px;padding:0;border:none;cursor:pointer;
+  }
+  button{
+    background:var(--accent);border:0;border-radius:10px;
+    color:#000;font-weight:700;cursor:pointer;padding:12px 20px;
+    transition:all .2s ease;
+  }
+  button:hover{transform:scale(1.03)}
+  .metric{
+    margin-top:20px;background:#121a15;
+    border:1px solid rgba(255,255,255,0.1);
+    border-radius:15px;padding:20px;min-width:260px;
+  }
+  .label{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .value{font-size:48px;font-weight:800;line-height:1;margin-top:5px;color:var(--accent)}
+  footer{
+    position:fixed;bottom:10px;text-align:center;
+    color:var(--muted);font-size:13px;
+  }
+  footer img{height:18px;vertical-align:middle;margin-left:4px}
+  .error{color:var(--bad);margin-top:15px;font-size:14px}
+  a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+  <div id="mainPage">
+    <h1>HIGHCOUNT</h1>
+    <p>Introdu canalul Kick și alege culoarea pentru overlay</p>
+    <form id="form">
+      <input id="slug" type="text" placeholder="ex: xqc" required />
+      <input id="color" type="color" value="#3ddc84" title="Alege culoarea textului" />
+      <button type="submit">Start</button>
+    </form>
+
+    <div class="metric" id="stats" hidden>
+      <div class="label">Followers</div>
+      <div class="value" id="followers">—</div>
+      <div class="label" style="margin-top:10px;">Viewers (Live)</div>
+      <div class="value" id="viewers">—</div>
+      <p style="margin-top:15px;">
+        <a id="overlayLink" target="_blank">Deschide Overlay OBS</a>
+      </p>
+    </div>
+    <div class="error" id="error" hidden></div>
+  </div>
+
+  <!-- Overlay -->
+  <div id="overlayPage" hidden>
+    <div id="overlayFollowers" style="font-size:80px;font-weight:900;color:var(--accent);"></div>
+  </div>
+
+  <footer>
+    Made by <b>highman_edits</b> with 
+    <img src="https://cdn.7tv.app/emote/01GR4G94K00003C5VKDM5EYK9S/4x.avif" alt="💚">
+  </footer>
+
+<script>
+const nf = new Intl.NumberFormat("en-US");
+const $ = id => document.getElementById(id);
+let channel = null;
+let color = "#3ddc84";
+
+// Dacă ai cheie API Kick, adaug-o aici
+const KICK_API_KEY = ""; // opțional
+
+async function fetchJSON(url){
+  const headers = { "Accept": "application/json" };
+  if (KICK_API_KEY) headers["Authorization"] = `Bearer ${KICK_API_KEY}`;
+  const res = await fetch(url, { headers, cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// API Kick oficial
+async function getChannelBySlug(slug){
+  // verifică endpointul public (fără autentificare)
+  const data = await fetchJSON(`https://kick.com/api/v1/channels/${slug}`);
+  if (!data || !data.id) throw new Error("Canalul nu a fost găsit");
+  return data;
+}
+
+async function getFollowersCount(id){
+  const data = await fetchJSON(`https://kick.com/api/v1/channels/${id}/followers`);
+  return data?.followers_count ?? 0;
+}
+
+async function getViewerCount(id){
+  try {
+    const data = await fetchJSON(`https://kick.com/api/v1/channels/${id}/livestream`);
+    return data?.viewer_count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function updateCounts(){
+  if(!channel) return;
+  try{
+    const [f,v] = await Promise.all([getFollowersCount(channel.id), getViewerCount(channel.id)]);
+    $("followers").textContent = nf.format(f);
+    $("viewers").textContent = nf.format(v);
+    $("overlayFollowers").textContent = nf.format(f);
+    $("overlayFollowers").style.color = color;
+    $("error").hidden = true;
+  }catch(e){
+    $("error").hidden = false;
+    $("error").textContent = "Eroare la actualizare: " + e.message;
+  }
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const slug = $("slug").value.trim();
+  color = $("color").value.trim() || "#3ddc84";
+  if(!slug) return;
+  try{
+    channel = await getChannelBySlug(slug);
+    $("stats").hidden = false;
+    $("error").hidden = true;
+    $("overlayLink").href = `?overlay=${slug}&color=${encodeURIComponent(color)}`;
+    updateCounts();
+    setInterval(updateCounts, 2000);
+  }catch{
+    $("error").hidden = false;
+    $("error").textContent = "Canalul nu a fost găsit.";
+  }
+});
+
+// Overlay mode
+const params = new URLSearchParams(location.search);
+if(params.has("overlay")){
+  document.body.style.background = "transparent";
+  $("mainPage").hidden = true;
+  $("overlayPage").hidden = false;
+  color = params.get("color") || "#3ddc84";
+  getChannelBySlug(params.get("overlay")).then(c=>{
+    channel = c; updateCounts(); setInterval(updateCounts, 2000);
+  });
+}
+</script>
+</body>
+</html>
